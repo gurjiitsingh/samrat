@@ -35,7 +35,7 @@ stockValue:number;
   allowNegativeStock?: boolean;
 
   // META
-  updatedAt: number;
+  updatedAt?: number;
 };
 export type ProductStockType = {
   id: string;
