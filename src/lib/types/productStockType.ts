@@ -75,7 +75,7 @@ export type ProductStockType = {
   allowNegativeStock?: boolean;
 
   // META
-  updatedAt: number;
+  updatedAt?: number;
 };
 
 export type AddProductStockInput = {
