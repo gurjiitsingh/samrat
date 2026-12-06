@@ -16,7 +16,7 @@ export type ProductStock = {
   sku?: string;
   barcode?: string;
 
-  updatedAt?: number;
+  updatedAt: number;
 };
 
 export function mapProductToStock(

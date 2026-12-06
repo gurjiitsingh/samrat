@@ -79,6 +79,7 @@ export default function TruckDeliverySale({
   const [isReplacement, setIsReplacement] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(0);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [activeQtyIndex, setActiveQtyIndex] = useState<number | null>(null);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!showDropdown) return;
@@ -115,23 +116,23 @@ export default function TruckDeliverySale({
     }).format(new Date());
   };
 
-const form = useForm<TruckDeliverySaleType>({
-  defaultValues: {
-    remarks: "",
+  const form = useForm<TruckDeliverySaleType>({
+    defaultValues: {
+      remarks: "",
 
-    paymentStatus: "PAID",
-    paymentMethod: "CASH",
+      paymentStatus: "PAID",
+      paymentMethod: "CASH",
 
-    totalAmount: 0,
-    paidAmount: 0,
-    dueAmount: 0,
+      totalAmount: 0,
+      paidAmount: 0,
+      dueAmount: 0,
 
-    items: [],
-  },
-});
+      items: [],
+    },
+  });
 
   const customerId = form.watch("wholeSaleCutomerId");
- const vehicleId = selectedVehicleId;
+  const vehicleId = selectedVehicleId;
 
   const paymentStatus = form.watch("paymentStatus");
 
@@ -145,9 +146,9 @@ const form = useForm<TruckDeliverySaleType>({
   //   0
   // );
 
-const totalAmount = isReplacement
-  ? 0
-  : form.watch("items").reduce(
+  const totalAmount = isReplacement
+    ? 0
+    : form.watch("items").reduce(
       (sum, item) =>
         sum + item.quantity * item.wholesalePrice,
       0
@@ -309,7 +310,7 @@ const totalAmount = isReplacement
         (x) => x.quantity > 0
       );
 
- 
+
 
       if (!selectedVehicle?.name) {
         toast.error('Selected vehicle not found.');
@@ -347,33 +348,33 @@ const totalAmount = isReplacement
         }))
         : items;
 
-  const salePayload = {
-  saleDate: selectedSaleDate,
+      const salePayload = {
+        saleDate: selectedSaleDate,
 
-  vehicleId: selectedVehicleId,
-  vehicleName: selectedVehicle.name,
+        vehicleId: selectedVehicleId,
+        vehicleName: selectedVehicle.name,
 
-  locationCode: selectedVehicle.locationCode,
+        locationCode: selectedVehicle.locationCode,
 
-  responsiblePerson:
-    selectedVehicle.responsiblePersonName,
+        responsiblePerson:
+          selectedVehicle.responsiblePersonName,
 
-  paymentMethod: data.paymentMethod,
+        paymentMethod: data.paymentMethod,
 
-  wholeSaleCutomerId: data.wholeSaleCutomerId,
-  wholeSaleCutomerName: data.wholeSaleCutomerName,
+        wholeSaleCutomerId: data.wholeSaleCutomerId,
+        wholeSaleCutomerName: data.wholeSaleCutomerName,
 
-  totalAmount: isReplacement ? 0 : Number(data.totalAmount),
-  paidAmount: isReplacement ? 0 : Number(data.paidAmount),
-  dueAmount: isReplacement ? 0 : Number(data.dueAmount),
+        totalAmount: isReplacement ? 0 : Number(data.totalAmount),
+        paidAmount: isReplacement ? 0 : Number(data.paidAmount),
+        dueAmount: isReplacement ? 0 : Number(data.dueAmount),
 
-  paymentStatus: isReplacement
-    ? "PAID" as const
-    : data.paymentStatus,
+        paymentStatus: isReplacement
+          ? "PAID" as const
+          : data.paymentStatus,
 
-  remarks: data.remarks,
-  items: saleItems,
-};
+        remarks: data.remarks,
+        items: saleItems,
+      };
 
       const result = isReplacement
         ? await saveDeiveryTruckReplacement(salePayload)
@@ -387,7 +388,7 @@ const totalAmount = isReplacement
       // your existing success logic...
       toast.success(result.message);
 
-     await fetchVanStock(selectedVehicleId);
+      await fetchVanStock(selectedVehicleId);
 
       // your existing form.reset(...)
     } finally {
@@ -400,18 +401,10 @@ const totalAmount = isReplacement
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)}>
-      <div className="min-h-screen p-1   w-full">
-        {/* <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-800">
-            Truck Delivery Sale
-          </h1>
+     <div className="min-h-screen  w-full">
+    
 
-          <p className="text-sm text-gray-500 mt-1">
-            Record products delivered from truck to customer.
-          </p>
-        </div> */}
-
-        <div className="w-full space-y-4">
+       <div className="w-full space-y-6">
 
           {/* ================= Vehicle Info ================= */}
 
@@ -449,11 +442,11 @@ const totalAmount = isReplacement
                 </Button>
               </div>
               {/* Sale Date */}
-              
 
-           
+
+
               {/* Driver */}
- 
+
 
               {/* Customer */}
               <div className="relative w-35">
@@ -623,7 +616,7 @@ const totalAmount = isReplacement
 
           {/* ================= Products ================= */}
 
-          <div className="rounded-xl border border-gray-100 shadow-sm bg-white">
+          <div className="rounded-xl border border-gray-100 shadow-sm bg-white flex-1 min-h-0 overflow-y-auto">
 
 
             <div className="">
@@ -647,7 +640,7 @@ const totalAmount = isReplacement
                         Stock
                       </th>
 
-                   
+
 
                       <th className="text-center pr-1 py-1">
                         Selling Qty
@@ -662,7 +655,7 @@ const totalAmount = isReplacement
 
                     {rows.map((item, index) => {
 
-                      
+
                       const qty =
                         form.watch(`items.${index}.quantity`) || 0;
 
@@ -679,12 +672,12 @@ const totalAmount = isReplacement
         hover:bg-blue-50
       `}
                         >
-                         
-                           <td className="p-1 py-1 font-medium flex flex-col gap-[1px]">
 
-                           <span> {item.productName}</span>
-                           <span> {item.nameL1}</span>
-                           {/* <span> {item.nameL2}</span> */}
+                          <td className="p-1 py-1 font-medium flex flex-col gap-[1px]">
+
+                            <span> {item.productName}</span>
+                            <span> {item.nameL1}</span>
+                            {/* <span> {item.nameL2}</span> */}
                           </td>
                           <td className="pr-1 ">
                             <div className="flex items-center gap-1">
@@ -712,21 +705,18 @@ const totalAmount = isReplacement
                             {item.quantity}
                           </td>
 
-                          
+
 
                           <td className="p-2">
                             <Input
-                              type="number"
-                              min={0}
-                              max={item.quantity}
-                              {...form.register(`items.${index}.quantity`, {
-                                valueAsNumber: true,
-                              })}
-                              onFocus={(e) => {
-                                if (e.target.value === "0") {
-                                  e.target.value = "";
-                                }
-                              }}
+                              type="text"
+                              inputMode="none"
+                              readOnly
+                              value={form.watch(`items.${index}.quantity`) || 0}
+                              onClick={() =>
+                                setActiveQtyIndex((prev) => (prev === index ? null : index))
+                              }
+                              className="h-11 text-center text-lg font-bold cursor-pointer bg-white"
                             />
                           </td>
                           {/* <td className="text-center font-semibold text-green-700">
@@ -757,11 +747,12 @@ const totalAmount = isReplacement
 
           </div>
 
+
+
           {/* ================= Summary ================= */}
 
-          <Card className="rounded-3xl border border-gray-100 shadow-sm bg-white">
-
-            <CardContent className="p-6">
+          <Card className="shrink-0 rounded-xl border border-gray-100 shadow-sm bg-white">
+            <CardContent className="p-2">
 
               <div className="flex justify-between items-center">
 
@@ -796,6 +787,68 @@ const totalAmount = isReplacement
 
         </div>
       </div>
+      {/* ================= Custom Quantity Keypad ================= */}
+
+     {activeQtyIndex !== null && (
+  <div className="fixed bottom-0 left-0 right-0 z-[100] w-full border-t border-gray-200 bg-white p-2 shadow-lg">
+    <div className="grid grid-cols-6 gap-1.5 max-w-3xl mx-auto">
+      {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, "←", "X"].map((key) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => {
+            // Close keyboard
+            if (key === "X") {
+              setActiveQtyIndex(null);
+              return;
+            }
+
+            const field =
+              `items.${activeQtyIndex}.quantity` as const;
+
+            const current = String(form.getValues(field) || 0);
+
+            // Delete last digit
+            if (key === "←") {
+              const newValue =
+                current.length > 1
+                  ? Number(current.slice(0, -1))
+                  : 0;
+
+              form.setValue(field, newValue, {
+                shouldDirty: true,
+                shouldValidate: true,
+              });
+
+              return;
+            }
+
+            const maxQty =
+              rows[activeQtyIndex]?.quantity ?? 0;
+
+            const value = Number(
+              `${current === "0" ? "" : current}${key}`
+            );
+
+            form.setValue(field, Math.min(value, maxQty), {
+              shouldDirty: true,
+              shouldValidate: true,
+            });
+          }}
+          className={`h-9 rounded-md border border-gray-200 text-lg font-bold active:bg-blue-100 ${
+            key === "X"
+              ? "bg-red-50 text-red-600"
+              : key === "←"
+                ? "bg-orange-50 text-orange-700"
+                : "bg-gray-50"
+          }`}
+        >
+          {key}
+        </button>
+      ))}
+    </div>
+  </div>
+)}
     </form>
   );
 } 
