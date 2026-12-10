@@ -65,7 +65,8 @@ export default function LoadVehicleFormOeprator({
 }: Props) {
 
   console.log("factoryStock----------------", factoryStock)
-
+  console.log("vehicles----------------", vehicles)
+    console.log("routes----------------", routes)
   const [activeQtyIndex, setActiveQtyIndex] = useState<number | null>(null);
 
   const form = useForm<LoadVehicleFormType>({
