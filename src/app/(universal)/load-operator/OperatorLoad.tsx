@@ -64,6 +64,7 @@ export default function LoadVehicleFormOeprator({
   routes,
 }: Props) {
 
+  console.log("factoryStock----------------", factoryStock)
 
   const [activeQtyIndex, setActiveQtyIndex] = useState<number | null>(null);
 
