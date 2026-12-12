@@ -23,6 +23,7 @@ import { getStockLocationsAll } from "@/app/(universal)/action/distribution/getS
 import toast from "react-hot-toast";
 import Image from "next/image";
 import { unloadVehicle } from "../../action/distribution/unloadVehicle";
+import { unloadVehicleMob } from "../../action/distribution/vehicleTripAccount/unloadVehicleMob";
 
 
 type RouteType = {
@@ -64,6 +65,10 @@ export default function VehicleLoadVerification({
   vehicles,
   routes,
 }: Props) {
+
+  console.log("datat-----------------",  factoryStock,
+  vehicles,
+  routes)
 
 
   const [activeQtyIndex, setActiveQtyIndex] = useState<number | null>(null);
@@ -133,7 +138,7 @@ const [verifiedProducts, setVerifiedProducts] = useState<
       locationType: "TRUCK",
       locationRef: vanId,
     });
-    console.log("product stock----------------------", result)
+    console.log("vehicle  stock----------------------", result)
     setVanStock(result);
   };
 
@@ -321,7 +326,8 @@ const handleCheck = async (
       // DECREASE TRUCK STOCK
       // =================================
 
-      result = await unloadVehicle({
+      result = await unloadVehicleMob({
+        
         vehicleId,
         vehicleName: selectedVehicle.name,
         locationCode: selectedVehicle.locationCode || "",
@@ -591,17 +597,15 @@ const handleCheck = async (
     }
   };
 
-  const selectedItems = form.watch("items");
+// Already loaded stock in the selected vehicle
+const totalProducts = vanStock.filter(
+  (item) => Number(item.quantity || 0) > 0
+).length;
 
-  const totalProducts = selectedItems.filter(
-    (item) => item.quantity > 0
-  ).length;
-
-  const totalQuantity = selectedItems.reduce(
-    (sum, item) =>
-      sum + (item.quantity || 0),
-    0
-  );
+const totalQuantity = vanStock.reduce(
+  (sum, item) => sum + Number(item.quantity || 0),
+  0
+);
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -686,24 +690,7 @@ const handleCheck = async (
       className="h-11 w-40 text-sm"
     /> */}
 
-                {/* Add Button */}
-                <Button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="h-11 bg-blue-600 hover:bg-blue-700 text-white px-5 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      Loading...
-                    </>
-                  ) : (
-                    <>
-                      {/* <Plus className="mr-2 h-4 w-4" /> */}
-                      Add
-                    </>
-                  )}
-                </Button>
+                
 
               </div>
             </div>
@@ -723,7 +710,7 @@ const handleCheck = async (
 
 
 
-            <div className="">
+            <div className="px-1">
 
               <div className="rounded-xl overflow-hidden border border-gray-200 bg-white">
 
@@ -817,7 +804,7 @@ const handleCheck = async (
       [item.productId]: "",
     }));
   }}
-  className="h-10 w-20 text-center font-bold bg-white cursor-pointer"
+  className="h-10 w-25 text-center font-bold bg-white cursor-pointer"
 />
 
 
@@ -863,40 +850,30 @@ const handleCheck = async (
 
           </Card>
 
-          {/* Summary */}
+         {/* Vehicle Stock Summary */}
+<div className="px-1">
+  <div className="grid grid-cols-2 gap-4">
 
-          <Card className="rounded-3xl border border-gray-100 shadow-sm bg-white">
+    <div className="rounded-lg bg-blue-50 p-3">
+      <p className="text-sm font-medium text-gray-600">
+        Loaded Products
+      </p>
+      <p className="text-2xl font-bold text-blue-700">
+        {totalProducts}
+      </p>
+    </div>
 
-            <div className="p-6">
+    <div className="rounded-lg bg-green-50 p-3">
+      <p className="text-sm font-medium text-gray-600">
+        Vehicle Stock
+      </p>
+      <p className="text-2xl font-bold text-green-700">
+        {totalQuantity} Kg
+      </p>
+    </div>
 
-              <div className="flex justify-between items-center">
-
-                <div className="space-y-1">
-
-                  <p>
-                    Total Products :
-                    <strong> {totalProducts}</strong>
-                  </p>
-
-                  <p>
-                    Total Quantity :
-                    <strong> {totalQuantity} Kg</strong>
-                  </p>
-
-                </div>
-
-
-
-                {/* <Button className="bg-slate-400" type="submit" size="lg">
-                  <Truck className="mr-2 h-5 w-5 " />
-                  Load Vehicle
-                </Button> */}
-
-              </div>
-
-            </div>
-
-          </Card>
+  </div>
+</div>
 
         </div>
 
@@ -906,73 +883,96 @@ const handleCheck = async (
 
 
     
-{activeQtyIndex !== null && (
-  <div className="sticky bottom-0 z-40 w-full border-t border-gray-200 bg-white p-2 shadow-lg">
-    <div className="grid grid-cols-6 gap-1.5">
-      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, "←", "Close"].map((key) => (
-        <button
-          key={key}
-          type="button"
-          onClick={() => {
-            if (key === "Close") {
-              setActiveQtyIndex(null);
-              setKeyboardFresh(false);
-              return;
-            }
 
-            const product = rows[activeQtyIndex];
+{/* FIXED BOTTOM NUMERIC KEYBOARD */}
+<div className="fixed bottom-0 left-0 right-0 z-[99999] w-full border-t border-gray-300 bg-white p-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(0,0,0,0.12)]">
 
-            if (!product) return;
+  <div className="mb-2 flex items-center justify-between px-1">
+    <span className="text-sm font-semibold text-gray-700">
+      {activeQtyIndex !== null
+        ? `Entering quantity: ${rows[activeQtyIndex]?.productName || ""}`
+        : "Select a Load Qty field"}
+    </span>
 
-            const productId = product.productId;
+    {activeQtyIndex !== null && (
+      <button
+        type="button"
+        onClick={() => {
+          setActiveQtyIndex(null);
+          setKeyboardFresh(false);
+        }}
+        className="text-sm font-semibold text-red-600"
+      >
+        Done
+      </button>
+    )}
+  </div>
 
-            const current =
-              correctedQty[productId] ??
-              String(product.vanQuantity);
+  <div className="grid grid-cols-6 gap-1.5">
+    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, "←", "Close"].map((key) => (
+      <button
+        key={key}
+        type="button"
+        disabled={activeQtyIndex === null}
+        onClick={() => {
+          if (activeQtyIndex === null) return;
 
-            // Delete last digit
-            if (key === "←") {
-              const newValue =
-                current.length > 1
-                  ? current.slice(0, -1)
-                  : "0";
+          if (key === "Close") {
+            setActiveQtyIndex(null);
+            setKeyboardFresh(false);
+            return;
+          }
 
-              setCorrectedQty((prev) => ({
-                ...prev,
-                [productId]: newValue,
-              }));
+          const product = rows[activeQtyIndex];
+          if (!product) return;
 
-              setKeyboardFresh(false);
-              return;
-            }
+          const productId = product.productId;
 
-            // First digit replaces existing quantity.
-            // Following digits are appended.
-            const value = keyboardFresh
-              ? String(key)
-              : `${current === "0" ? "" : current}${key}`;
+          const current =
+            correctedQty[productId] ??
+            String(product.vanQuantity);
+
+          // Delete last digit
+          if (key === "←") {
+            const newValue = current.length > 1
+              ? current.slice(0, -1)
+              : "0";
 
             setCorrectedQty((prev) => ({
               ...prev,
-              [productId]: value,
+              [productId]: newValue,
             }));
 
             setKeyboardFresh(false);
-          }}
-          className={`h-10 rounded-md border border-gray-200 text-lg font-bold active:bg-blue-100 ${
-            key === "Close"
-              ? "bg-red-50 text-red-600"
-              : key === "←"
-                ? "bg-orange-50 text-orange-700"
-                : "bg-gray-50"
-          }`}
-        >
-          {key === "Close" ? "✕" : key}
-        </button>
-      ))}
-    </div>
+            return;
+          }
+
+          // First digit replaces existing quantity
+          const value = keyboardFresh
+            ? String(key)
+            : `${current === "0" ? "" : current}${key}`;
+
+          setCorrectedQty((prev) => ({
+            ...prev,
+            [productId]: value,
+          }));
+
+          setKeyboardFresh(false);
+        }}
+        className={`h-12 rounded-md border border-gray-300 text-lg font-bold text-gray-900 disabled:cursor-not-allowed disabled:opacity-40 ${
+          key === "Close"
+            ? "bg-red-100 hover:bg-red-200"
+            : key === "←"
+              ? "bg-orange-100 hover:bg-orange-200"
+              : "bg-gray-100 hover:bg-gray-200"
+        }`}
+      >
+        {key === "Close" ? "✕" : key === "←" ? "⌫" : key}
+      </button>
+    ))}
   </div>
-)}
+</div>
+
 
     </form>
   );
