@@ -3,7 +3,6 @@ import "@/app/globals.css";
 import SiteLayout from "@/components/SiteLayout";
 import { Toaster } from "react-hot-toast";
 import TopMargin from "@/custom/cus-com/TopMargin";
- 
 
 export const metadata: Metadata = {
   title: "Food App",
