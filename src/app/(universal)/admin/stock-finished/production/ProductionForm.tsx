@@ -21,6 +21,7 @@ import DepartmentStockTable from "./DepartmentStockTable";
 
 import ProductionEstimateFormFast from "./ProductionEstimateForm";
 import Link from "next/link";
+import { getDepartmentProductionBatches } from "@/app/(universal)/action/production/batch/getDepartmentProductionBatches";
 
 type Props = {
   products: ProductStockType[];
@@ -32,6 +33,8 @@ type FormType = {
   id: string;
   quantity: number;
   transactionUnit: InventoryUnit;
+  weightType: "NET" | "GROSS";
+  packType: "NONE" | "BOX_1KG" | "BOX_5KG";
   note: string;
 };
 
@@ -42,8 +45,16 @@ export default function ProductionForm({
 }: Props) {
 
   const [departmentStock, setDepartmentStock] = useState<DepartmentStockType[]>([]);
+  const [showAvailability, setShowAvailability] = useState(false);
   const [departmentId, setDepartmentId] = useState("");
   const [items, setItems] = useState<any[]>([]);
+  const [departmentBatches, setDepartmentBatches] = useState<any[]>([]);
+  const [batchesLoading, setBatchesLoading] = useState(false);
+  const [transferBatch, setTransferBatch] = useState<any>(null);
+  const [transferQuantity, setTransferQuantity] = useState("");
+  const [showTransferPopup, setShowTransferPopup] = useState(false);
+  const [isTransferring, setIsTransferring] = useState(false);
+
   const [isSubmitting, setIsSubmitting] =
     useState(false);
 
@@ -58,6 +69,14 @@ export default function ProductionForm({
     setSelectedProduct,
   ] = useState<ProductStockType | null>(null);
 
+  const [transferPackType, setTransferPackType] = useState<
+    "NONE" | "BOX_1KG" | "BOX_5KG"
+  >("NONE");
+
+  const [transferMode, setTransferMode] = useState<
+    "BOX" | "GROSS" | "NET"
+  >("BOX");
+
   const {
     register,
     handleSubmit,
@@ -68,6 +87,8 @@ export default function ProductionForm({
     defaultValues: {
       quantity: 0,
       transactionUnit: "kg",
+      weightType: "NET",
+      packType: "NONE",
       note: "",
     },
   });
@@ -75,6 +96,8 @@ export default function ProductionForm({
 
   const transactionUnit = watch("transactionUnit");
   const productionQuantity = watch("quantity");
+  const weightType = watch("weightType");
+  const packType = watch("packType");
 
   const filteredProducts = useMemo(() => {
     if (!search.trim()) return [];
@@ -88,6 +111,115 @@ export default function ProductionForm({
       .slice(0, 20);
   }, [search, products]);
 
+
+
+  useEffect(() => {
+    async function loadDepartmentBatches() {
+      if (!departmentId) {
+        setDepartmentBatches([]);
+        return;
+      }
+
+      setBatchesLoading(true);
+
+      try {
+        const result =
+          await getDepartmentProductionBatches(departmentId);
+
+        if (result.success) {
+          setDepartmentBatches(result.data);
+          console.log("bath data --------------", result.data)
+        } else {
+          setDepartmentBatches([]);
+          toast.error("Failed to load production batches");
+        }
+      } catch (error) {
+        console.error(error);
+        setDepartmentBatches([]);
+        toast.error("Failed to load production batches");
+      } finally {
+        setBatchesLoading(false);
+      }
+    }
+
+    loadDepartmentBatches();
+  }, [departmentId]);
+
+
+
+
+  const inputQuantityInGrams =
+    transactionUnit === "kg"
+      ? Number(productionQuantity || 0) * 1000
+      : transactionUnit === "gm"
+        ? Number(productionQuantity || 0)
+        : 0;
+
+  const packSizeGrams =
+    packType === "BOX_1KG"
+      ? 1000
+      : packType === "BOX_5KG"
+        ? 5000
+        : 0;
+
+  const boxWeightPerBox =
+    packType === "BOX_1KG"
+      ? 250
+      : packType === "BOX_5KG"
+        ? 350
+        : 0;
+
+  const boxTypeName =
+    packType === "BOX_1KG"
+      ? "1 kg Box"
+      : packType === "BOX_5KG"
+        ? "5 kg Box"
+        : null;
+
+
+
+  const boxCount =
+    packSizeGrams > 0
+      ? inputQuantityInGrams / packSizeGrams
+      : 0;
+
+  const boxCapacityGrams = packSizeGrams;
+
+  const boxWeightGrams = boxWeightPerBox;
+
+  const numberOfBoxes = boxCount;
+
+  const totalBoxWeight =
+    boxCount * boxWeightPerBox;
+
+  const netWeightGrams =
+    weightType === "GROSS"
+      ? inputQuantityInGrams - totalBoxWeight
+      : inputQuantityInGrams;
+
+  const grossWeightGrams =
+    weightType === "GROSS"
+      ? inputQuantityInGrams
+      : inputQuantityInGrams + totalBoxWeight;
+
+  const netQuantity =
+    transactionUnit === "kg"
+      ? netWeightGrams / 1000
+      : transactionUnit === "gm"
+        ? netWeightGrams
+        : Number(productionQuantity || 0);
+
+  const displayNetWeight =
+    transactionUnit === "kg"
+      ? netWeightGrams / 1000
+      : netWeightGrams;
+
+  const displayGrossWeight =
+    transactionUnit === "kg"
+      ? grossWeightGrams / 1000
+      : grossWeightGrams;
+
+
   async function onSubmit(data: FormType) {
     if (isSubmitting) return;
 
@@ -96,7 +228,25 @@ export default function ProductionForm({
       return;
     }
 
+
+
+
+
     setIsSubmitting(true);
+
+
+    if (
+      data.packType !== "NONE" &&
+      !["kg", "gm"].includes(data.transactionUnit)
+    ) {
+      toast.error("Packaging calculation requires kg or gm unit.");
+      return;
+    }
+
+    if (netQuantity <= 0) {
+      toast.error("Net production quantity must be greater than zero.");
+      return;
+    }
 
     try {
       const result = await autoStockProduction({
@@ -109,7 +259,7 @@ export default function ProductionForm({
         costPrice: selectedProduct.costPrice,
         avgCost: selectedProduct.avgCost!,
         direction: "IN",
-        quantity: Number(data.quantity),
+        quantity: netQuantity,
         transactionUnit: data.transactionUnit,
         note: data.note,
         createdBy: "admin",
@@ -119,6 +269,18 @@ export default function ProductionForm({
         departmentName: selectedDepartment?.name || "",
         managerName: selectedDepartment?.managerName || "",
         employeeCount: selectedDepartment?.employeeCount || 0,
+
+
+        // BOX / PACKAGING DETAILS
+        boxType: boxTypeName,
+        boxCapacityGrams,
+        boxWeightGrams,
+        numberOfBoxes,
+
+        // WEIGHT DETAILS
+        grossQty: grossWeightGrams,
+        netQty: netWeightGrams,
+        weightUnit: "gm",
       });
 
       if (!result.success) {
@@ -132,7 +294,7 @@ export default function ProductionForm({
         ...selectedProduct,
         currentStock:
           (selectedProduct.currentStock || 0) +
-          Number(data.quantity),
+          netQuantity,
       });
 
       reset({
@@ -176,16 +338,106 @@ export default function ProductionForm({
     loadDepartmentStock();
   }, [departmentId]);
 
+
+
+  // const transferInputValue = Number(transferQuantity || 0);
+
+  // const transferPackSizeGrams =
+  //   transferPackType === "BOX_1KG" ? 1000 :
+  //   transferPackType === "BOX_5KG" ? 5000 : 0;
+
+  // const transferBoxWeightPerBox =
+  //   transferPackType === "BOX_1KG" ? 250 :
+  //   transferPackType === "BOX_5KG" ? 350 : 0;
+
+  // const transferBoxCount =
+  //   transferPackType === "NONE" ? 0 : transferInputValue;
+
+  // const transferGrossGrams =
+  //   transferPackType === "NONE"
+  //     ? transferBatch?.productUnit === "kg"
+  //       ? transferInputValue * 1000
+  //       : transferInputValue
+  //     : transferBoxCount * transferPackSizeGrams;
+
+  // const transferTotalBoxWeight =
+  //   transferBoxCount * transferBoxWeightPerBox;
+
+  // const transferNetGrams =
+  //   transferGrossGrams - transferTotalBoxWeight;
+
+  const transferInputValue = Number(transferQuantity || 0);
+
+  const transferPackSizeGrams =
+    transferPackType === "BOX_1KG" ? 1000 :
+      transferPackType === "BOX_5KG" ? 5000 : 0;
+
+  const transferBoxWeightPerBox =
+    transferPackType === "BOX_1KG" ? 250 :
+      transferPackType === "BOX_5KG" ? 350 : 0;
+
+  const transferBoxCount =
+    transferMode === "BOX" ? transferInputValue : 0;
+
+  const transferTotalBoxWeight =
+    transferBoxCount * transferBoxWeightPerBox;
+
+  const transferGrossGrams =
+    transferMode === "BOX"
+      ? transferBoxCount * transferPackSizeGrams
+      : transferMode === "GROSS"
+        ? transferBatch?.productUnit === "kg"
+          ? transferInputValue * 1000
+          : transferInputValue
+        : transferMode === "NET"
+          ? transferBatch?.productUnit === "kg"
+            ? transferInputValue * 1000 + transferTotalBoxWeight
+            : transferInputValue + transferTotalBoxWeight
+          : 0;
+
+  const transferNetGrams =
+    transferMode === "BOX"
+      ? transferGrossGrams - transferTotalBoxWeight
+      : transferMode === "GROSS"
+        ? transferGrossGrams -
+        (transferPackType === "BOX_1KG"
+          ? (transferGrossGrams / 1000) * 250
+          : transferPackType === "BOX_5KG"
+            ? (transferGrossGrams / 5000) * 350
+            : 0)
+        : transferMode === "NET"
+          ? transferMode === "NET"
+            ? (transferBatch?.productUnit === "kg"
+              ? transferInputValue * 1000
+              : transferInputValue)
+            : 0
+          : 0;
+
+
+  const transferExceedsNet =
+    transferNetGrams > Number(transferBatch?.remainingNetQty || 0);
+
+  const transferExceedsGross =
+    transferGrossGrams > Number(transferBatch?.remainingGrossQty || 0);
+
+  const transferIsInvalid =
+    !transferQuantity ||
+    !Number.isFinite(transferInputValue) ||
+    transferInputValue <= 0 ||
+    transferNetGrams <= 0 ||
+    transferExceedsNet ||
+    transferExceedsGross;
+
   return (
     <div className="min-h-screen bg-[#f6f8fb] p-4 md:p-2">
-      <ProductionEstimateFormFast
+      {/* <ProductionEstimateFormFast
         selectedProduct={selectedProduct}
         quantity={productionQuantity}
         transactionUnit={transactionUnit}
         departmentId={departmentId}
-      />
-      <div className="flex gap-3 w-full py-3  ">
-        <div className="min-w-2xl">
+      /> */}
+      <div className="grid grid-cols-1 xl:grid-cols-15 gap-4 w-full py-3 items-start">
+        <div className="xl:col-span-4 min-w-0">
           {/* <div className="mb-6">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
              <div>
@@ -225,6 +477,35 @@ export default function ProductionForm({
 
 
 
+
+
+            {/* CHECK AVAILABILITY */}
+            <div className="flex   gap-2 justify-between">
+              <Button
+                type="button"
+                onClick={() => setShowAvailability(true)}
+                disabled={!selectedProduct || !productionQuantity || productionQuantity <= 0}
+                className="h-10 bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                Check Availability
+              </Button>
+
+
+
+              <Button
+                type="submit"
+                disabled={isSubmitting}
+                className="btn-save-4 h-11"
+              >
+                {isSubmitting
+                  ? "Producing..."
+                  : "Record Production"}
+              </Button>
+            </div>
+
+
+
+
             <div className="flex gap-3">
               <div>
                 <label className="text-sm text-gray-600">Department</label>
@@ -242,7 +523,7 @@ export default function ProductionForm({
                 </select>
               </div>
 
-              {selectedDepartment && (
+              {/* {selectedDepartment && (
                 <div className="mt-6 flex h-[42px] gap-3 items-center justify-between rounded-lg border border-blue-100 bg-blue-50 px-3 text-sm">
                   <span className="text-gray-600">
                     Employee Count
@@ -252,7 +533,7 @@ export default function ProductionForm({
                     {selectedDepartment.employeeCount}
                   </span>
                 </div>
-              )}
+              )} */}
 
               {/* PRODUCT */}
               <div className="flex flex-col gap-2">
@@ -332,6 +613,8 @@ export default function ProductionForm({
                 />
               </div>
 
+
+
             </div>
 
 
@@ -365,7 +648,7 @@ export default function ProductionForm({
             )}
 
             {/* QUANTITY */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-1 gap-4">
 
               {/* Quantity */}
 
@@ -422,6 +705,71 @@ export default function ProductionForm({
                 </select>
               </div>
 
+              {/* WEIGHT TYPE */}
+
+              <div className="flex flex-col gap-2">
+                <label className="label-style-4">
+                  Weight Type
+                </label>
+
+                <select
+                  {...register("weightType")}
+                  className="input-style-4"
+                >
+                  <option value="NET">Net Weight</option>
+                  <option value="GROSS">Gross Weight</option>
+                </select>
+              </div>
+
+              {/* SELECT PACK */}
+
+              <div className="flex flex-col gap-2">
+                <label className="label-style-4">
+                  Select Pack
+                </label>
+
+                <select
+                  {...register("packType")}
+                  className="input-style-4"
+                >
+                  <option value="NONE">Non</option>
+                  <option value="BOX_1KG">1 kg Box (250 g)</option>
+                  <option value="BOX_5KG">5 kg Box (350 g)</option>
+                </select>
+              </div>
+
+              {/* WEIGHT CALCULATION */}
+
+              <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
+                  <p className="text-sm text-gray-600">
+                    Net Weight
+                  </p>
+
+                  <p className="text-xl font-bold text-blue-700">
+                    {displayNetWeight.toFixed(3)} {transactionUnit}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-green-100 bg-green-50 p-4">
+                  <p className="text-sm text-gray-600">
+                    Gross Weight
+                  </p>
+
+                  <p className="text-xl font-bold text-green-700">
+                    {displayGrossWeight.toFixed(3)} {transactionUnit}
+                  </p>
+                </div>
+
+                <div className="md:col-span-2 text-sm text-gray-500">
+                  Box Count: {boxCount.toFixed(2)}
+                  {" | "}
+                  Total Box Weight: {totalBoxWeight.toFixed(0)} gm
+                </div>
+
+              </div>
+
             </div>
 
             {/* NOTE */}
@@ -438,28 +786,196 @@ export default function ProductionForm({
               />
             </div>
 
-            <Button
-              type="submit"
-              disabled={isSubmitting}
-              className="btn-save-4 h-11"
-            >
-              {isSubmitting
-                ? "Producing..."
-                : "Record Production"}
-            </Button>
+
           </form>
         </div>
 
-        <DepartmentStockTable
-          departmentId={departmentId}
-          departmentName={selectedDepartment?.name || ""}
-        />
+        {/* DEPARTMENT PRODUCTION BATCHES */}
+
+        <div className="xl:col-span-5 min-w-0 rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+
+          <div className="border-b border-gray-100 bg-gray-50 px-4 py-4">
+            <h2 className="font-semibold text-gray-800">
+              Department Batches
+            </h2>
+
+            <p className="text-xs text-gray-500 mt-1">
+              {selectedDepartment?.name || "Select Department"}
+            </p>
+
+            <p className="text-xs text-gray-400 mt-1">
+              Total Batches: {departmentBatches.length}
+            </p>
+          </div>
+
+          <div className="p-3">
+
+            {!departmentId ? (
+              <p className="py-8 text-center text-sm text-gray-400">
+                Select a department to view batches.
+              </p>
+            ) : batchesLoading ? (
+              <p className="py-8 text-center text-sm text-gray-500">
+                Loading batches...
+              </p>
+            ) : departmentBatches.length === 0 ? (
+              <p className="py-8 text-center text-sm text-gray-400">
+                No production batches found.
+              </p>
+            ) : (
+              <div className="max-h-[750px] space-y-3 overflow-y-auto">
+
+
+                {departmentBatches.map((batch) => (
+                  <div
+                    key={batch.id}
+                    className="rounded-xl border border-gray-100 p-3 hover:border-blue-200 hover:bg-blue-50/40 transition"
+                  >
+                    {/* PRODUCT HEADER */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h3 className="text-sm font-semibold text-gray-800">
+                          {batch.productName}
+                        </h3>
+
+                        <span className="text-xs font-medium text-gray-600">
+                          {Number(batch.numberOfBoxes).toFixed(2)} Boxes
+                        </span>
+
+                        <span className="text-xs font-medium text-gray-500">
+                          ({batch.boxType})
+                        </span>
+
+
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-gray-500 text-xs font-medium">Net qty</span>
+                        <span className="shrink-0 rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
+                          {batch.outputQty} {batch.productUnit}
+                        </span>
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-gray-500 text-xs font-medium">Total Box Weight</span>
+                        <span className="shrink-0 rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
+                          {(() => {
+                            const totalBoxWeight =
+                              batch.boxWeightGrams * batch.numberOfBoxes;
+
+                            return totalBoxWeight >= 1000
+                              ? `${(totalBoxWeight / 1000).toFixed(2)} kg`
+                              : `${totalBoxWeight.toFixed(0)} gm`;
+                          })()}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col">
+                        <span className="text-gray-500 text-xs font-medium">Gross qty</span>
+                        <span className="shrink-0 rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
+                          {batch.grossQty / 1000} {batch.productUnit}
+                        </span>
+                      </div>
+                    </div>
+                    {/* DATE */}
+                    <div className="mt-2 text-xs text-gray-500">
+                      {batch.createdAt
+                        ? new Date(batch.createdAt).toLocaleString("en-IN")
+                        : ""}
+                    </div>
+
+
+
+
+                    {/* NOTE */}
+                    {batch.note && (
+                      <p className="mt-3 text-xs text-gray-600">
+                        <span className="font-semibold">Note: </span>
+                        {batch.note}
+                      </p>
+                    )}
+
+                    {/* STATUS */}
+                    {/* REMAINING QUANTITIES + STATUS */}
+                    <div className="mt-3 border-t border-gray-100 pt-3">
+
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+
+                        {/* REMAINING NET */}
+                        <div className="flex flex-col">
+                          <span className="text-gray-500 text-xs font-medium">
+                            Remaining Net
+                          </span>
+
+                          <span className="rounded-full bg-green-50 px-2 py-1 text-xs font-semibold text-green-700">
+                            {(
+                              batch.remainingNetQty /
+                              (batch.productUnit === "kg" ? 1000 : 1)
+                            ).toFixed(2)}{" "}
+                            {batch.productUnit}
+                          </span>
+                        </div>
+
+                        {/* REMAINING GROSS */}
+                        <div className="flex flex-col">
+                          <span className="text-gray-500 text-xs font-medium">
+                            Remaining Gross
+                          </span>
+
+                          <span className="rounded-full bg-orange-50 px-2 py-1 text-xs font-semibold text-orange-700">
+                            {(
+                              batch.remainingGrossQty /
+                              (batch.productUnit === "kg" ? 1000 : 1)
+                            ).toFixed(2)}{" "}
+                            {batch.productUnit}
+                          </span>
+                        </div>
+
+                        {/* STATUS */}
+                        <span
+                          className={`rounded-full px-2 py-1 text-xs font-medium ${batch.isClosed
+                            ? "bg-gray-100 text-gray-600"
+                            : "bg-green-50 text-green-700"
+                            }`}
+                        >
+                          {batch.isClosed ? "Closed" : "Open"}
+                        </span>
+
+
+                        {!batch.isClosed && batch.remainingNetQty > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              // Open transfer popup for this batch
+                              setTransferBatch(batch);
+                              setTransferQuantity("");
+                              setShowTransferPopup(true);
+                            }}
+                            className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                          >
+                            Transfer Qty
+                          </button>
+                        )}
+
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+
+              </div>
+            )}
+
+          </div>
+        </div>
+
+
+        <div className="xl:col-span-6 min-w-0">
+          <DepartmentStockTable
+            departmentId={departmentId}
+            departmentName={selectedDepartment?.name || ""}
+          />
+        </div>
 
       </div>  {/* flex box end */}
-
-
-
-
 
 
 
@@ -467,7 +983,7 @@ export default function ProductionForm({
       <div className="flex flex justify-between gap-4 lg:flex-row lg:items-center">
 
         <div>
-          <h1 className="text-3xl font-semibold text-gray-900 tracking-tight">
+          <h1 className="text-xl font-semibold text-gray-500 tracking-tight">
             Production Batches
           </h1>
 
@@ -496,6 +1012,229 @@ export default function ProductionForm({
 
 
       </div>
+
+      {/* AVAILABILITY POPUP */}
+      {showAvailability && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setShowAvailability(false)}
+        >
+          <div
+            className="relative w-full max-w-7xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* POPUP HEADER */}
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-5 py-4">
+              <h2 className="text-lg font-semibold text-gray-800">
+                Production Availability
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setShowAvailability(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-xl text-gray-500 hover:bg-gray-100 hover:text-red-600"
+              >
+                ×
+              </button>
+            </div>
+
+            {/* ESTIMATE COMPONENT */}
+            <div className="p-5">
+              <ProductionEstimateFormFast
+                selectedProduct={selectedProduct}
+                quantity={productionQuantity}
+                transactionUnit={transactionUnit}
+                departmentId={departmentId}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* TRANSFER QUANTITY POPUP */}
+      {showTransferPopup && transferBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+
+            {/* HEADER */}
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-gray-800">
+                Transfer Production
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setShowTransferPopup(false)}
+                className="text-xl text-gray-400 hover:text-gray-700"
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* PRODUCT DETAILS */}
+            <div className="mb-4 rounded-lg bg-gray-50 p-3">
+              <p className="text-sm font-semibold text-gray-800">
+                {transferBatch.productName}
+              </p>
+
+              <div className="mt-2 flex justify-between text-xs text-gray-600">
+                <span>Available Net Qty</span>
+                <span className="font-semibold text-green-700">
+                  {(
+                    transferBatch.remainingNetQty /
+                    (transferBatch.productUnit === "kg" ? 1000 : 1)
+                  ).toFixed(2)}{" "}
+                  {transferBatch.productUnit}
+                </span>
+              </div>
+
+              <div className="mt-1 flex justify-between text-xs text-gray-600">
+                <span>Available Gross Qty</span>
+                <span className="font-semibold text-orange-700">
+                  {(
+                    transferBatch.remainingGrossQty /
+                    (transferBatch.productUnit === "kg" ? 1000 : 1)
+                  ).toFixed(2)}{" "}
+                  {transferBatch.productUnit}
+                </span>
+              </div>
+            </div>
+
+            {/* TRANSFER BUTTON */}
+
+            <div className="mt-4 flex flex-col gap-2">
+              <label className="block text-sm font-medium text-gray-700">
+                Select Pack
+              </label>
+
+              <select
+                value={transferPackType}
+                onChange={(e) => {
+                  setTransferPackType(
+                    e.target.value as "NONE" | "BOX_1KG" | "BOX_5KG"
+                  );
+                }}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              >
+                <option value="NONE">None</option>
+                <option value="BOX_1KG">1 kg Box (250 g)</option>
+                <option value="BOX_5KG">5 kg Box (350 g)</option>
+              </select>
+            </div>
+
+            {/* TRANSFER INPUT */}
+            {/* TRANSFER MODE + INPUT */}
+            <div className="mt-4">
+
+              <div className="mb-2 flex items-center justify-between gap-2">
+
+                <label className="text-sm font-medium text-gray-700">
+                  {transferMode === "BOX"
+                    ? "Number of Boxes"
+                    : transferMode === "GROSS"
+                      ? `Transfer Gross Qty (${transferBatch.productUnit})`
+                      : `Transfer Net Qty (${transferBatch.productUnit})`}
+                </label>
+
+                <select
+                  value={transferMode}
+                  onChange={(e) => {
+                    setTransferMode(
+                      e.target.value as "BOX" | "GROSS" | "NET"
+                    );
+                    setTransferQuantity("");
+                  }}
+                  className="rounded-lg border border-gray-300 px-2 py-1.5 text-xs font-medium"
+                >
+                  <option value="BOX">Box</option>
+                  <option value="GROSS">Gross Qty</option>
+                  {/* <option value="NET">Net Qty</option> */}
+                </select>
+
+              </div>
+
+              <input
+                type="number"
+                min="0"
+                step={transferMode === "BOX" ? "1" : "any"}
+                value={transferQuantity}
+                onChange={(e) => setTransferQuantity(e.target.value)}
+                placeholder={
+                  transferMode === "BOX"
+                    ? "Enter number of boxes"
+                    : "Enter transfer quantity"
+                }
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+              />
+
+            </div>
+
+            <div className="mt-3 rounded-lg bg-blue-50 p-3 text-xs space-y-2">
+
+              <div className="flex justify-between">
+                <span>Number of Boxes</span>
+                <strong>{transferBoxCount.toFixed(2)}</strong>
+              </div>
+
+              <div className="flex justify-between">
+                <span>Packaging Weight</span>
+                <strong>{transferTotalBoxWeight.toFixed(0)} gm</strong>
+              </div>
+
+              <div className="flex justify-between">
+                <span>Net Deduction</span>
+                <strong>{(transferNetGrams / 1000).toFixed(3)} kg</strong>
+              </div>
+
+              <div className="flex justify-between">
+                <span>Gross Deduction</span>
+                <strong>{(transferGrossGrams / 1000).toFixed(3)} kg</strong>
+              </div>
+
+            </div>
+
+            {/* BUTTONS */}
+            <div className="mt-5 flex justify-end gap-2">
+
+              <button
+                type="button"
+                onClick={() => setShowTransferPopup(false)}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={transferIsInvalid}
+                onClick={() => {
+                  // Transfer submission will be implemented next
+                }}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Transfer Qty
+              </button>
+
+            </div>
+
+
+
+            {transferExceedsNet && (
+              <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs font-medium text-red-600">
+                Transfer net quantity cannot exceed available net quantity.
+              </p>
+            )}
+
+            {transferExceedsGross && (
+              <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs font-medium text-red-600">
+                Transfer gross quantity cannot exceed available gross quantity.
+              </p>
+            )}</div>
+        </div>
+      )}
+
 
 
 
