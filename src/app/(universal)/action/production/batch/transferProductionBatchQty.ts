@@ -7,12 +7,13 @@ import { getStockLocation } from "../../distribution/getStockLocation";
 import { applyFinishedTransactionsWrite } from "../../stock-finished/finishedStockLedger/applyFinishedTransactionsWrite";
 import { addStockLocationTx } from "../../distribution/addStockLocation";
 
- 
+
 
 type TransferProductionBatchInput = {
   batchId: string;
   netDeductionGrams: number;
   grossDeductionGrams: number;
+  departmentId: string;
 };
 
 // Convert grams into the product's stock unit.
@@ -39,6 +40,7 @@ export async function transferProductionBatchQty({
   batchId,
   netDeductionGrams,
   grossDeductionGrams,
+  departmentId,
 }: TransferProductionBatchInput) {
 
   console.log(
@@ -90,6 +92,19 @@ export async function transferProductionBatchQty({
 
       const batch = batchSnap.data()!;
 
+
+      if (!batch.departmentId) {
+        throw new Error(
+          "Department ID missing in production batch."
+        );
+      }
+
+      if (departmentId !== batch.departmentId) {
+        throw new Error(
+          "Selected department does not match the production batch department."
+        );
+      }
+
       if (batch.isClosed) {
         throw new Error(
           "This production batch is already closed."
@@ -120,29 +135,29 @@ export async function transferProductionBatchQty({
         );
       }
 
-      if (grossDeductionGrams > currentRemainingGross + 0.001) {
-        throw new Error(
-          `Insufficient gross quantity. Available: ${currentRemainingGross} gm.`
-        );
-      }
+      // if (grossDeductionGrams > currentRemainingGross + 0.001) {
+      //   throw new Error(
+      //     `Insufficient gross quantity. Available: ${currentRemainingGross} gm.`
+      //   );
+      // }
 
       // =========================
       // 3. CONVERT TRANSFER QTY
       // =========================
 
-    //   const transferQuantity = convertGramsToProductUnit(
-    //     netDeductionGrams,
-    //     String(batch.productUnit)
-    //   );
+      //   const transferQuantity = convertGramsToProductUnit(
+      //     netDeductionGrams,
+      //     String(batch.productUnit)
+      //   );
 
-        const transferQuantity = convertGramsToProductUnit(
+      const transferQuantity = convertGramsToProductUnit(
         grossDeductionGrams,
         String(batch.productUnit)
       );
 
-      console.log("data--------------",batch.productUnit,transferQuantity, grossDeductionGrams )
+      console.log("data--------------", batch.productUnit, transferQuantity, grossDeductionGrams)
 
-      
+
       const unitPrice = Number(batch.avgCostPerUnit || 0);
 
       const totalAmount = unitPrice * transferQuantity;
@@ -180,6 +195,7 @@ export async function transferProductionBatchQty({
         type: "PRODUCTION",
         direction: batch.direction,
 
+
         quantity: transferQuantity,
         transactionUnit: batch.productUnit,
 
@@ -206,6 +222,9 @@ export async function transferProductionBatchQty({
           productName: batch.productName,
           productImage: batch.productImage || "",
 
+           departmentId: batch.departmentId,
+  departmentName: batch.departmentName || "",
+
           sellingPrice: Number(batch.sellingPrice || 0),
           wholesalePrice: Number(batch.wholesalePrice || 0),
           costPrice: unitPrice,
@@ -224,15 +243,15 @@ export async function transferProductionBatchQty({
       // 8. UPDATE BATCH REMAINING QTY
       // =========================
 
-      const newRemainingNet = Math.max(
-        0,
-        currentRemainingNet - netDeductionGrams
-      );
+  const newRemainingNet = Math.max(
+  0,
+  currentRemainingNet - netDeductionGrams
+);
 
-      const newRemainingGross = Math.max(
-        0,
-        currentRemainingGross - grossDeductionGrams
-      );
+const newRemainingGross = Math.max(
+  0,
+  currentRemainingGross - grossDeductionGrams
+);
 
       const isClosed =
         newRemainingNet <= 0.001 &&
@@ -241,6 +260,8 @@ export async function transferProductionBatchQty({
       tx.update(batchRef, {
         remainingNetQty: newRemainingNet,
         remainingGrossQty: newRemainingGross,
+         departmentId: batch.departmentId,
+  departmentName: batch.departmentName || "",
         isClosed,
         lastTransferAt: new Date(),
       });
@@ -249,7 +270,8 @@ export async function transferProductionBatchQty({
         productId: batch.productId,
         transferredQuantity: transferQuantity,
         transactionUnit: batch.productUnit,
-
+        departmentId: batch.departmentId,
+        departmentName: batch.departmentName || "",
         remainingNetQty: newRemainingNet,
         remainingGrossQty: newRemainingGross,
 

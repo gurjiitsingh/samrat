@@ -56,11 +56,14 @@ type DeliveryTruckSaleProps = {
   remarks?: string;
   createdBy?: string;
 
-  items: {
-    productId: string;
-    quantity: number;
-    wholesalePrice: number;
-  }[];
+items: {
+  productId: string;
+  quantity: number;
+  wholesalePrice: number;
+
+  departmentId?: string;
+  departmentName?: string;
+}[];
 };
 
 
@@ -120,62 +123,62 @@ export async function saveDeiveryTruckReplacement({
       };
     }
 
- if (totalAmount < 0) {
-  return {
-    success: false,
-    message: "Invalid total amount.",
-  };
-}
+    if (totalAmount < 0) {
+      return {
+        success: false,
+        message: "Invalid total amount.",
+      };
+    }
 
-if (paidAmount < 0 || dueAmount < 0) {
-  return {
-    success: false,
-    message: "Invalid payment amount.",
-  };
-}
+    if (paidAmount < 0 || dueAmount < 0) {
+      return {
+        success: false,
+        message: "Invalid payment amount.",
+      };
+    }
 
-// -----------------------------------------------
-// REPLACEMENT / ZERO-VALUE SALE VALIDATION
-// -----------------------------------------------
+    // -----------------------------------------------
+    // REPLACEMENT / ZERO-VALUE SALE VALIDATION
+    // -----------------------------------------------
 
-if (
-  totalAmount === 0 &&
-  (paidAmount !== 0 || dueAmount !== 0)
-) {
-  return {
-    success: false,
-    message: "Zero-value sale cannot have paid or due amounts.",
-  };
-}
+    if (
+      totalAmount === 0 &&
+      (paidAmount !== 0 || dueAmount !== 0)
+    ) {
+      return {
+        success: false,
+        message: "Zero-value sale cannot have paid or due amounts.",
+      };
+    }
 
-// -----------------------------------------------
-// PAYMENT METHOD VALIDATION
-// -----------------------------------------------
+    // -----------------------------------------------
+    // PAYMENT METHOD VALIDATION
+    // -----------------------------------------------
 
-if (paidAmount > 0 && !paymentMethod) {
-  return {
-    success: false,
-    message: "Payment method is required when payment is received.",
-  };
-}
+    if (paidAmount > 0 && !paymentMethod) {
+      return {
+        success: false,
+        message: "Payment method is required when payment is received.",
+      };
+    }
 
-// -----------------------------------------------
-// PAYMENT METHOD VALIDATION
-// -----------------------------------------------
+    // -----------------------------------------------
+    // PAYMENT METHOD VALIDATION
+    // -----------------------------------------------
 
-if (paidAmount > 0 && !paymentMethod) {
-  return {
-    success: false,
-    message: "Payment method is required when payment is received.",
-  };
-}
+    if (paidAmount > 0 && !paymentMethod) {
+      return {
+        success: false,
+        message: "Payment method is required when payment is received.",
+      };
+    }
 
-if (paymentMethod === "CREDIT" && paidAmount > 0) {
-  return {
-    success: false,
-    message: "A credit-only sale cannot have a paid amount.",
-  };
-}
+    if (paymentMethod === "CREDIT" && paidAmount > 0) {
+      return {
+        success: false,
+        message: "A credit-only sale cannot have a paid amount.",
+      };
+    }
 
     // -------------------------------------------------
     // Verify payment split
@@ -232,15 +235,15 @@ if (paymentMethod === "CREDIT" && paidAmount > 0) {
       const tripNo =
         activeTrip.tripNo;
 
-        // =================================================
-// READ CONSOLIDATED TRIP ACCOUNT
-// =================================================
+      // =================================================
+      // READ CONSOLIDATED TRIP ACCOUNT
+      // =================================================
 
-const tripAccountRef = adminDb
-  .collection("vehicleTripAccounts")
-  .doc(tripId);
+      const tripAccountRef = adminDb
+        .collection("vehicleTripAccounts")
+        .doc(tripId);
 
-const tripAccountSnap = await tx.get(tripAccountRef);
+      const tripAccountSnap = await tx.get(tripAccountRef);
       // =================================================
       // CREATE HUMAN-READABLE SALE NUMBER
       // =================================================
@@ -316,45 +319,114 @@ const tripAccountSnap = await tx.get(tripAccountRef);
       // PAYMENT SPLIT LOGIC (NEW)
       // =================================================
 
-     const salePaid = Math.min(paidAmount, totalAmount);
-const saleDue = totalAmount - salePaid;
+      const salePaid = Math.min(paidAmount, totalAmount);
+      const saleDue = totalAmount - salePaid;
 
-// Amount received beyond this sale's total
-const extraPayment = paidAmount - salePaid;
+      // Amount received beyond this sale's total
+      const extraPayment = paidAmount - salePaid;
 
-let remainingAmount = extraPayment;
+      let remainingAmount = extraPayment;
 
-// Old customer balance (positive = due, negative = advance)
-let updatedBalance = currentBalance;
+      // Old customer balance (positive = due, negative = advance)
+      let updatedBalance = currentBalance;
 
-let newBalance = currentBalance - remainingAmount + saleDue;
+      let newBalance = currentBalance - remainingAmount + saleDue;
 
-// Apply remaining amount to old due
-let appliedToOldDue = 0;
+      // Apply remaining amount to old due
+      let appliedToOldDue = 0;
 
-if (remainingAmount > 0 && updatedBalance > 0) {
-  appliedToOldDue = Math.min(remainingAmount, updatedBalance);
+      if (remainingAmount > 0 && updatedBalance > 0) {
+        appliedToOldDue = Math.min(remainingAmount, updatedBalance);
 
-  remainingAmount -= appliedToOldDue;
-  updatedBalance -= appliedToOldDue;
+        remainingAmount -= appliedToOldDue;
+        updatedBalance -= appliedToOldDue;
+      }
+
+      // Remaining amount becomes customer advance
+      if (remainingAmount > 0) {
+        updatedBalance -= remainingAmount;
+      }
+
+
+
+      // =================================================
+// PREPARE CONSOLIDATED RETURN DOCUMENTS
+// One aggregate per trip + product + department
+// =================================================
+
+const returnGroups = new Map<string, {
+  returnId: string;
+  productId: string;
+  productName: string;
+  departmentId: string;
+  departmentName: string;
+  quantity: number;
+  vehicleId: string;
+  vehicleName: string;
+  tripId: string;
+  tripNo: string;
+}>();
+
+for (const row of stocks) {
+  const item = row.item;
+  const vehicle = row.vehicle;
+
+  const productId = vehicle.productId;
+  const departmentId = vehicle.departmentId || "";
+  const departmentName = vehicle.departmentName || "";
+
+  const groupKey = [
+    tripId,
+    productId,
+    departmentId || "NO_DEPARTMENT",
+  ].join("_");
+
+  const returnId = [
+    encodeURIComponent(tripId),
+    encodeURIComponent(productId),
+    encodeURIComponent(departmentId || "NO_DEPARTMENT"),
+  ].join("_");
+
+  const existingGroup = returnGroups.get(groupKey);
+
+  if (existingGroup) {
+    existingGroup.quantity += Number(item.quantity || 0);
+  } else {
+    returnGroups.set(groupKey, {
+      returnId,
+      productId,
+      productName: row.vehicle.productName,
+      departmentId,
+      departmentName,
+      quantity: Number(item.quantity || 0),
+      vehicleId,
+      vehicleName,
+      tripId,
+      tripNo,
+    });
+  }
 }
 
-// Remaining amount becomes customer advance
-if (remainingAmount > 0) {
-  updatedBalance -= remainingAmount;
-}
+// Read all aggregate return documents before writes.
+const returnGroupList = Array.from(returnGroups.values());
 
-    
+const returnAggregateRefs = returnGroupList.map((group) =>
+  adminDb.collection("truckProductReturns").doc(group.returnId)
+);
 
-  
+const returnAggregateSnaps = await Promise.all(
+  returnAggregateRefs.map((ref) => tx.get(ref))
+);
 
+const existingReturnMap = new Map<string, boolean>();
 
-
-
+returnAggregateSnaps.forEach((snap) => {
+  existingReturnMap.set(snap.id, snap.exists);
+});
       // =================================================
       // 4. VALIDATE VEHICLE STOCK
       // =================================================
-let totalSaleCostValue = 0;
+      let totalSaleCostValue = 0;
       for (const row of stocks) {
 
         const availableQuantity =
@@ -393,10 +465,6 @@ let totalSaleCostValue = 0;
         );
 
 
-
-
-
- 
       // =================================================
       // 6. READ FINISHED PRODUCTS
       // =================================================
@@ -454,12 +522,11 @@ let totalSaleCostValue = 0;
       // 8. REMOVE FROM MAIN STOCK, FINISHED PRODUCTS
       // =================================================
 
-      console.log(
-        "this-----------------------------",
-        2
-      );
 
-      for (const item of items) {
+      for (const row of stocks) {
+        const item = row.item;
+        console.log("row---------------------", row)
+        console.log("item---------------------", item)
         const productData = productStockData.get(
           item.productId
         );
@@ -483,11 +550,11 @@ let totalSaleCostValue = 0;
           quantity: item.quantity,
           transactionUnit: "kg",
 
-         unitPrice: Number(item.wholesalePrice ?? 0),
+          unitPrice: Number(item.wholesalePrice ?? 0),
 
-totalAmount:
-  Number(item.quantity ?? 0) *
-  Number(item.wholesalePrice ?? 0),
+          totalAmount:
+            Number(item.quantity ?? 0) *
+            Number(item.wholesalePrice ?? 0),
 
           paidAmount,
           dueAmount,
@@ -503,11 +570,130 @@ totalAmount:
 
           source: createdBy || "ADMIN",
         });
+
+        // ===============================================
+        // SAVE SHOP-WISE PRODUCT RETURN
+        // ===============================================
+
+
+       
       }
- 
 
 
 
+
+      // =================================================
+// SAVE INDIVIDUAL CUSTOMER RETURN HISTORY
+// =================================================
+
+for (const row of stocks) {
+  const item = row.item;
+
+  const returnEntryId =
+    `${saleId}_${encodeURIComponent(item.productId)}`;
+
+  const returnEntryRef = adminDb
+    .collection("truckProductReturnEntries")
+    .doc(returnEntryId);
+
+  const now = new Date();
+
+  tx.set(returnEntryRef, {
+    id: returnEntryId,
+
+    saleId,
+    saleNo,
+
+    tripId,
+    tripNo,
+
+    vehicleId,
+    vehicleName,
+
+    customerId: wholeSaleCutomerId,
+    customerName: wholeSaleCutomerName,
+
+    productId: row.vehicle.productId,
+    productName: row.vehicle.productName,
+
+    departmentId: row.vehicle.departmentId || "",
+departmentName: row.vehicle.departmentName || "",
+
+    returnQty: Number(item.quantity || 0),
+    returnUnit: "kg",
+
+    returnReason: "UNSOLD",
+    remarks: remarks || "",
+
+    createdBy: createdBy || "admin",
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+// =================================================
+// INCREASE CONSOLIDATED TRUCK PRODUCT RETURNS
+// =================================================
+
+for (const group of returnGroupList) {
+  const returnRef = adminDb
+    .collection("truckProductReturns")
+    .doc(group.returnId);
+
+  const alreadyExists =
+    existingReturnMap.get(group.returnId) || false;
+
+  const returnNo =
+    `RET-${tripNo}-${group.productId}`;
+
+  tx.set(
+    returnRef,
+    {
+      returnId: group.returnId,
+      returnNo,
+
+      tripId,
+      tripNo,
+
+      vehicleId,
+      vehicleName,
+
+      productId: group.productId,
+      productName: group.productName,
+
+      departmentId: group.departmentId,
+      departmentName: group.departmentName,
+
+      // Increase existing quantity instead of creating
+      // another document for the same product/department.
+      returnQty: admin.firestore.FieldValue.increment(
+        group.quantity
+      ),
+
+      returnUnit: "kg",
+
+      returnReason: "UNSOLD",
+      status: "PENDING_RECEIPT",
+      disposition: "PENDING",
+
+      ...(alreadyExists
+        ? {}
+        : {
+            receivedQty: 0,
+            receivedBy: null,
+            receivedAt: null,
+            departmentQty: 0,
+            wasteQty: 0,
+            remainingQty: 0,
+            allocationStatus: "PENDING",
+            createdBy: createdBy || "admin",
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          }),
+
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
       // =================================================
       // 7. CREATE SALE MASTER
       // =================================================
@@ -549,9 +735,6 @@ totalAmount:
       );
 
 
- 
-
-
       // =================================================
       // 8. PROCESS SALE ITEMS
       // =================================================
@@ -588,92 +771,68 @@ totalAmount:
         });
 
 
-
-
         // ===============================================
         // STOCK MOVEMENT
         // ===============================================
 
         await addStockMovement({
           tx,
-
           batchId:
             saleId,
-
           tripId,
           tripNo,
           movementType:
             "SALE",
-
           productId:
             row.vehicle.productId,
-
           productName:
             row.vehicle.productName,
-
           wholesalePrice:
             unitPrice,
-
           name:
             vehicleName,
-
           vehicleId,
-
           locationCode,
-
           responsiblePerson,
-
           quantity,
-
           fromLocationType:
             "TRUCK",
-
           fromLocationRef:
             vehicleId,
-
           toLocationType:
             "CUSTOMER",
-
           toLocationRef:
             wholeSaleCutomerId,
-
           customerName:
             wholeSaleCutomerName,
-
           customerId:
             wholeSaleCutomerId,
-
           remarks,
-saleDate,
+          saleDate,
           createdBy,
         });
-
-
-
 
         // ===============================================
         // COST / PROFIT SNAPSHOT
         // ===============================================
-
- 
 
         const costPerUnit =
           Number(
             row.vehicle.avgCost || 0
           );
 
-          console.log("TRUCK STOCK COST DEBUG", {
-  productId: row.item.productId,
-  quantity,
-  vehicleAvgCost: row.vehicle.avgCost,
-  
-});
+        console.log("TRUCK STOCK COST DEBUG", {
+          productId: row.item.productId,
+          quantity,
+          vehicleAvgCost: row.vehicle.avgCost,
+
+        });
 
         const costValue =
           quantity *
           costPerUnit;
 
-totalSaleCostValue += costValue;
+        totalSaleCostValue += costValue;
         const grossProfit =
           lineValue -
           costValue;
@@ -716,27 +875,25 @@ totalSaleCostValue += costValue;
       // IMPORTANT:
       // ONE CUSTOMER TRANSACTION PER SALE
       // =================================================
-if (totalAmount > 0) {
-      await updateCustomerAccount(tx, {
-        wholeSaleCutomerId,
-        wholeSaleCutomerName,
+      if (totalAmount > 0) {
+        await updateCustomerAccount(tx, {
+          wholeSaleCutomerId,
+          wholeSaleCutomerName,
 
-        type: "SALE",
+          type: "SALE",
 
-        totalAmount,
-        paidAmount,//: salePaid,
+          totalAmount,
+          paidAmount,//: salePaid,
 
-        currentBalance,
+          currentBalance,
 
 
-        paymentMethod,
-      });
-    }
+          paymentMethod,
+        });
+      }
       // =================================================
       // 10A .EXTRA PAYMENT (OLD DUE / ADVANCE)
       // =================================================
-
-     
 
       if (extraPayment > 0) {
         await applyCustomerTransactionNew(tx, {
@@ -750,14 +907,10 @@ if (totalAmount > 0) {
 
           paidAmount: extraPayment,
           dueAmount: 0,
-
           currentBalance: updatedBalance,
           newBalance,
           creditAmount: 0,
-
-
           paymentMethod,
-
           referenceId: saleId,
           referenceType: "EXTRA_PAYMENT",
 
@@ -767,7 +920,6 @@ if (totalAmount > 0) {
           source: "ADMIN",
         });
       }
-
 
       // =================================================
       // 10. CUSTOMER TRANSACTION LEDGER
@@ -787,19 +939,14 @@ if (totalAmount > 0) {
 
           totalAmount,
 
-          returnProductAmount:
-            0,
-
+          returnProductAmount: 0,
           paidAmount: salePaid,
           dueAmount: saleDue,
-
           currentBalance,
           newBalance,
           creditAmount:
             0,
-
           //   currentCreditBalance,
-
           paymentMethod,
 
           referenceId:
@@ -899,127 +1046,127 @@ if (totalAmount > 0) {
 
 
       // =================================================
-// 12. UPDATE CONSOLIDATED VEHICLE TRIP ACCOUNT
-//
-// IMPORTANT:
-// ONE UPDATE PER SALE, OUTSIDE ITEM LOOP
-// =================================================
+      // 12. UPDATE CONSOLIDATED VEHICLE TRIP ACCOUNT
+      //
+      // IMPORTANT:
+      // ONE UPDATE PER SALE, OUTSIDE ITEM LOOP
+      // =================================================
 
-const replacementReturnValue = items.reduce(
-  (sum, item) =>
-    sum +
-    Number(item.quantity || 0) *
-    Number(item.wholesalePrice || 0),
-  0
-);
+      const replacementReturnValue = items.reduce(
+        (sum, item) =>
+          sum +
+          Number(item.quantity || 0) *
+          Number(item.wholesalePrice || 0),
+        0
+      );
 
-const tripAccountUpdates: Record<string, any> = {
-  // Replacement quantity
-  replacedQty:
-    admin.firestore.FieldValue.increment(totalQuantity),
+      const tripAccountUpdates: Record<string, any> = {
+        // Replacement quantity
+        replacedQty:
+          admin.firestore.FieldValue.increment(totalQuantity),
 
-  // Return tracking
-  totalReturnQuantity:
-    admin.firestore.FieldValue.increment(totalQuantity),
+        // Return tracking
+        totalReturnQuantity:
+          admin.firestore.FieldValue.increment(totalQuantity),
 
-  totalReturnAmount:
-    admin.firestore.FieldValue.increment(replacementReturnValue),
+        totalReturnAmount:
+          admin.firestore.FieldValue.increment(replacementReturnValue),
 
-  totalReturnCount:
-    admin.firestore.FieldValue.increment(1),
+        totalReturnCount:
+          admin.firestore.FieldValue.increment(1),
 
-  // Remaining truck stock
-  remainingStockQuantity:
-    admin.firestore.FieldValue.increment(-totalQuantity),
+        // Remaining truck stock
+        remainingStockQuantity:
+          admin.firestore.FieldValue.increment(-totalQuantity),
 
-  updatedAt: new Date(),
-};
-
-
-// -----------------------------------------------
-// PAYMENT METHOD COLLECTION
-// -----------------------------------------------
-
-// switch (paymentMethod) {
-
-//   case "CASH":
-//     tripAccountUpdates.totalCashCollected =
-//       admin.firestore.FieldValue.increment(paidAmount);
-//     break;
-
-//   case "CARD":
-//     tripAccountUpdates.totalCardCollected =
-//       admin.firestore.FieldValue.increment(paidAmount);
-//     break;
-
-//   case "UPI":
-//     tripAccountUpdates.totalUPICollected =
-//       admin.firestore.FieldValue.increment(paidAmount);
-//     break;
-
-//   case "WALLET":
-//     tripAccountUpdates.totalWalletCollected =
-//       admin.firestore.FieldValue.increment(paidAmount);
-//     break;
-
-//   case "CHEQUE":
-//     tripAccountUpdates.totalChequeCollected =
-//       admin.firestore.FieldValue.increment(paidAmount);
-//     break;
-
-//   case "CREDIT":
-//     // No money collected for a credit-only sale
-//     break;
-// }
+        updatedAt: new Date(),
+      };
 
 
-// -----------------------------------------------
-// INITIALIZE METADATA IF ACCOUNT DOES NOT EXIST
-// -----------------------------------------------
+      // -----------------------------------------------
+      // PAYMENT METHOD COLLECTION
+      // -----------------------------------------------
 
-if (!tripAccountSnap.exists) {
-  tripAccountUpdates.tripId = tripId;
-  tripAccountUpdates.tripNo = tripNo;
-  tripAccountUpdates.vehicleId = vehicleId;
-  tripAccountUpdates.vehicleName = vehicleName;
-  tripAccountUpdates.locationCode = locationCode;
-  tripAccountUpdates.responsiblePerson = responsiblePerson;
+      // switch (paymentMethod) {
 
-  tripAccountUpdates.status = "OPEN";
+      //   case "CASH":
+      //     tripAccountUpdates.totalCashCollected =
+      //       admin.firestore.FieldValue.increment(paidAmount);
+      //     break;
 
-  tripAccountUpdates.replacedQty = totalQuantity;
+      //   case "CARD":
+      //     tripAccountUpdates.totalCardCollected =
+      //       admin.firestore.FieldValue.increment(paidAmount);
+      //     break;
 
-  tripAccountUpdates.totalCashCollected = 0;
-  tripAccountUpdates.totalCardCollected = 0;
-  tripAccountUpdates.totalUPICollected = 0;
-  tripAccountUpdates.totalWalletCollected = 0;
-  tripAccountUpdates.totalChequeCollected = 0;
+      //   case "UPI":
+      //     tripAccountUpdates.totalUPICollected =
+      //       admin.firestore.FieldValue.increment(paidAmount);
+      //     break;
 
-  tripAccountUpdates.createdAt = new Date();
-} else {
-  tripAccountUpdates.replacedQty =
-    admin.firestore.FieldValue.increment(totalQuantity);
-}
+      //   case "WALLET":
+      //     tripAccountUpdates.totalWalletCollected =
+      //       admin.firestore.FieldValue.increment(paidAmount);
+      //     break;
+
+      //   case "CHEQUE":
+      //     tripAccountUpdates.totalChequeCollected =
+      //       admin.firestore.FieldValue.increment(paidAmount);
+      //     break;
+
+      //   case "CREDIT":
+      //     // No money collected for a credit-only sale
+      //     break;
+      // }
 
 
-// -----------------------------------------------
-// SAVE
-// -----------------------------------------------
-console.log("TRIP ACCOUNT SALE DEBUG", {
-  tripId,
-  totalQuantity,
-  totalSaleCostValue,
-  existingRemainingQty: tripAccountSnap.data()?.remainingStockQuantity,
-  existingRemainingValue: tripAccountSnap.data()?.remainingStockValue,
-  quantityDecrement: -totalQuantity,
-  valueDecrement: -totalSaleCostValue,
-});
+      // -----------------------------------------------
+      // INITIALIZE METADATA IF ACCOUNT DOES NOT EXIST
+      // -----------------------------------------------
 
-tx.set(
-  tripAccountRef,
-  tripAccountUpdates,
-  { merge: true }
-);
+      if (!tripAccountSnap.exists) {
+        tripAccountUpdates.tripId = tripId;
+        tripAccountUpdates.tripNo = tripNo;
+        tripAccountUpdates.vehicleId = vehicleId;
+        tripAccountUpdates.vehicleName = vehicleName;
+        tripAccountUpdates.locationCode = locationCode;
+        tripAccountUpdates.responsiblePerson = responsiblePerson;
+
+        tripAccountUpdates.status = "OPEN";
+
+        tripAccountUpdates.replacedQty = totalQuantity;
+
+        tripAccountUpdates.totalCashCollected = 0;
+        tripAccountUpdates.totalCardCollected = 0;
+        tripAccountUpdates.totalUPICollected = 0;
+        tripAccountUpdates.totalWalletCollected = 0;
+        tripAccountUpdates.totalChequeCollected = 0;
+
+        tripAccountUpdates.createdAt = new Date();
+      } else {
+        tripAccountUpdates.replacedQty =
+          admin.firestore.FieldValue.increment(totalQuantity);
+      }
+
+
+      // -----------------------------------------------
+      // SAVE
+      // -----------------------------------------------
+      console.log("TRIP ACCOUNT SALE DEBUG", {
+        tripId,
+        totalQuantity,
+        totalSaleCostValue,
+        existingRemainingQty: tripAccountSnap.data()?.remainingStockQuantity,
+        existingRemainingValue: tripAccountSnap.data()?.remainingStockValue,
+        quantityDecrement: -totalQuantity,
+        valueDecrement: -totalSaleCostValue,
+      });
+
+      tx.set(
+        tripAccountRef,
+        tripAccountUpdates,
+        { merge: true }
+      );
 
     });
 
