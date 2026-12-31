@@ -42,6 +42,8 @@ type LoadVehicleFormType = {
   vehicleId: string;
   salesmanId: string;
 
+  loadDate: string;
+
   remarks?: string;
   name: string;
 
@@ -64,14 +66,29 @@ export default function LoadVehicleFormOeprator({
   routes,
 }: Props) {
 
+  console.log("test----------------", routes)
 
   const [activeQtyIndex, setActiveQtyIndex] = useState<number | null>(null);
+  const [isOptionsOpen, setIsOptionsOpen] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<
+  (typeof rows)[number] | null
+>(null);
+
+  const getTodayDate = () => {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, "0");
+    const day = String(today.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
+  };
 
   const form = useForm<LoadVehicleFormType>({
     defaultValues: {
       routeId: "",
       vehicleId: "",
       salesmanId: "",
+      loadDate: getTodayDate(),
       remarks: "",
 
       items: factoryStock.map((item) => ({
@@ -81,7 +98,6 @@ export default function LoadVehicleFormOeprator({
       })),
     },
   });
-
 
   const routeId = form.watch("routeId");
   const vehicleId = form.watch("vehicleId");
@@ -133,7 +149,7 @@ export default function LoadVehicleFormOeprator({
       locationType: "TRUCK",
       locationRef: vanId,
     });
-    console.log("product stock----------------------", result)
+
     setVanStock(result);
   };
 
@@ -141,29 +157,29 @@ export default function LoadVehicleFormOeprator({
     fetchVanStock(vehicleId);
   }, [vehicleId]);
 
-  useEffect(() => {
-    if (!selectedRoute) {
-      form.setValue("vehicleId", "");
-      form.setValue("salesmanId", "");
-      return;
-    }
+  // useEffect(() => {
+  //   if (!selectedRoute) {
+  //     form.setValue("vehicleId", "");
+  //     form.setValue("salesmanId", "");
+  //     return;
+  //   }
 
-    // Automatically select route's assigned vehicle
-    if (selectedRoute.vehicleId) {
-      form.setValue(
-        "vehicleId",
-        selectedRoute.vehicleId
-      );
-    }
+  //   // Automatically select route's assigned vehicle
+  //   if (selectedRoute.vehicleId) {
+  //     form.setValue(
+  //       "vehicleId",
+  //       selectedRoute.vehicleId
+  //     );
+  //   }
 
-    // Automatically select route's salesman
-    if (selectedRoute.salesmanId) {
-      form.setValue(
-        "salesmanId",
-        selectedRoute.salesmanId
-      );
-    }
-  }, [selectedRoute, form]);
+  //   // Automatically select route's salesman
+  //   if (selectedRoute.salesmanId) {
+  //     form.setValue(
+  //       "salesmanId",
+  //       selectedRoute.salesmanId
+  //     );
+  //   }
+  // }, [selectedRoute, form]);
 
 
   // const vanMap = new Map(
@@ -174,6 +190,23 @@ export default function LoadVehicleFormOeprator({
   //   ...item,
   //   vanQuantity: vanMap.get(item.productId) ?? 0,
   // }));
+
+  useEffect(() => {
+    const route = routes.find((r) => r.id === routeId);
+
+    if (!route) {
+      form.setValue("vehicleId", "");
+      form.setValue("salesmanId", "");
+      return;
+    }
+
+    // Set default vehicle only when route changes
+    form.setValue("vehicleId", route.vehicleId || "");
+
+    // Set route's assigned salesman
+    form.setValue("salesmanId", route.salesmanId || "");
+
+  }, [routeId]);
 
 
   const vanMap = new Map(
@@ -218,6 +251,8 @@ export default function LoadVehicleFormOeprator({
   const onSubmit = async (data: LoadVehicleFormType) => {
     if (isSubmitting) return;
 
+
+
     const items = data.items.filter((x) => x.quantity > 0);
 
     if (!data.routeId) {
@@ -249,55 +284,31 @@ export default function LoadVehicleFormOeprator({
 
     try {
       const result = await loadVehicle({
-        // ==========================
-        // ROUTE
-        // ==========================
 
         routeId: data.routeId,
 
-        routeName:
-          selectedRoute?.routeName || "",
-
-        // ==========================
-        // VEHICLE
-        // ==========================
+        routeName: selectedRoute?.routeName || "",
 
         vehicleId: data.vehicleId,
 
-        vehicleName:
-          selectedVehicle.name,
+        vehicleName: selectedVehicle.name,
 
-        locationCode:
-          selectedVehicle.locationCode,
-
-        // ==========================
-        // SALESMAN
-        // ==========================
+        locationCode: selectedVehicle.locationCode,
 
         salesmanId: data.salesmanId || "",
 
-        salesmanName:
-          selectedRoute.salesmanName || "",
-
-        // ==========================
-        // LEGACY DRIVER FIELDS
-        // ==========================
-
-        // driverId:
-        //   selectedRoute.salesmanId || "",
-
-
+        salesmanName: selectedRoute.salesmanName || "",
 
         driverId: data.salesmanId || "",
+
         driverName: selectedRoute.salesmanName || "",
+
         responsiblePerson: selectedRoute.salesmanName || "",
 
-        // ==========================
-        // OTHER
-        // ==========================
+        remarks: data.remarks,
 
-        remarks:
-          data.remarks,
+        // NEW
+        loadDate: data.loadDate,
 
         items,
       });
@@ -371,14 +382,14 @@ export default function LoadVehicleFormOeprator({
 
       await fetchVanStock(data.vehicleId);
 
-
       form.reset({
         routeId: data.routeId,
 
         vehicleId: data.vehicleId,
 
-        salesmanId:
-          selectedRoute?.salesmanId || "",
+        salesmanId: selectedRoute?.salesmanId || "",
+
+        loadDate: data.loadDate,
 
         remarks: "",
 
@@ -388,6 +399,23 @@ export default function LoadVehicleFormOeprator({
           wholesalePrice: item.wholesalePrice,
         })),
       });
+
+      // form.reset({
+      //   routeId: data.routeId,
+
+      //   vehicleId: data.vehicleId,
+
+      //   salesmanId:
+      //     selectedRoute?.salesmanId || "",
+
+      //   remarks: "",
+
+      //   items: updatedFactoryData.map((item) => ({
+      //     productId: item.productId,
+      //     quantity: 0,
+      //     wholesalePrice: item.wholesalePrice,
+      //   })),
+      // });
 
     } catch (error) {
       console.error("Load vehicle error:", error);
@@ -416,107 +444,68 @@ export default function LoadVehicleFormOeprator({
           <div className="rounded-xl border border-gray-100 shadow-sm bg-white">
 
 
-
             <div className="rounded-xl border border-gray-100 bg-white shadow-sm">
-              <div className="flex flex-wrap items-center gap-3 px-3 py-3">
+              <div className="flex justify-between flex-wrap items-center gap-2 px-3 py-3">
+                <div className="flex justify-between   items-center gap-2 px-3 py-3">
+                  {/* Route */}
+                  <Controller
+                    control={form.control}
+                    name="routeId"
+                    render={({ field }) => (
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                      >
+                        <SelectTrigger className="h-11 w-35 bg-white border border-gray-300 text-sm">
+                          <SelectValue placeholder="Select route" />
+                        </SelectTrigger>
 
-                {/* Route */}
-                <Controller
-                  control={form.control}
-                  name="routeId"
-                  render={({ field }) => (
-                    <Select
-                      value={field.value}
-                      onValueChange={field.onChange}
-                    >
-                      <SelectTrigger className="h-11 w-35 bg-white border border-gray-300 text-sm">
-                        <SelectValue placeholder="Select route" />
-                      </SelectTrigger>
+                        <SelectContent className="bg-white border border-gray-300">
+                          {routes.map((route) => (
+                            <SelectItem
+                              key={route.id}
+                              value={route.id}
+                            >
+                              {route.routeCode}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
 
-                      <SelectContent className="bg-white border border-gray-300">
-                        {routes.map((route) => (
-                          <SelectItem
-                            key={route.id}
-                            value={route.id}
-                            className="bg-white focus:bg-gray-100"
-                          >
-                            {route.routeName}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
 
-                {/* Vehicle */}
-                <Controller
-                  control={form.control}
-                  name="vehicleId"
-                  render={({ field }) => (
-                    <Select
-                      value={field.value}
-                      onValueChange={field.onChange}
-                    >
-                      <SelectTrigger className="h-11 w-35 bg-white dark:bg-white border border-gray-300 text-sm text-gray-900">
-                        <SelectValue placeholder="Select vehicle" />
-                      </SelectTrigger>
 
-                      <SelectContent className="bg-white dark:bg-white border border-gray-300 text-gray-900 opacity-100">
-                        {vehicles.map((vehicle) => (
-                          <SelectItem
-                            key={vehicle.id}
-                            value={vehicle.id}
-                            className="bg-white dark:bg-white text-gray-900 focus:bg-gray-100 focus:text-gray-900"
-                          >
-                            {vehicle.name} ({vehicle.locationCode})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
+                  {/* Add Stock */}
+                  <Button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="h-11 bg-blue-600 hover:bg-blue-700 text-white px-5"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                        Loading...
+                      </>
+                    ) : (
+                      "Add"
+                    )}
+                  </Button>
+                </div>
 
-                {/* Salesman */}
-                <Input
-                  value={selectedRoute?.salesmanName || ""}
-                  placeholder="Salesman"
-                  disabled
-                  className="h-11 w-25 bg-gray-100 text-sm"
-                />
-
-                {/* Reference */}
-                {/* <Input
-      placeholder="Reference (Optional)"
-      className="h-11 w-40 text-sm"
-    /> */}
-
-                {/* Add Button */}
+                {/* Options Popup Button */}
                 <Button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="h-11 bg-blue-600 hover:bg-blue-700 text-white px-5 disabled:opacity-50 disabled:cursor-not-allowed"
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsOptionsOpen(true)}
+                  className="h-11 px-4"
                 >
-                  {isSubmitting ? (
-                    <>
-                      <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      Loading...
-                    </>
-                  ) : (
-                    <>
-                      {/* <Plus className="mr-2 h-4 w-4" /> */}
-                      Add
-                    </>
-                  )}
+                  <Truck className="mr-2 h-4 w-4" />
+                  Options
                 </Button>
 
               </div>
             </div>
-
-
-
-
-
-
 
 
           </div>
@@ -573,16 +562,19 @@ export default function LoadVehicleFormOeprator({
                       if (formIndex === -1) return null;
 
                       return (
-                        <tr
-                          key={item.id}
-                          className="
-        border-b border-zinc-200
-        odd:bg-zinc-50
-        even:bg-zinc-100
-        hover:bg-blue-50
-        transition-colors
-      "
-                        >
+                       <tr
+  key={item.id}
+  onClick={() => setSelectedProduct(item)}
+  className="
+    cursor-pointer
+    border-b border-zinc-200
+    odd:bg-zinc-50
+    even:bg-zinc-100
+    hover:bg-blue-100
+    active:bg-blue-200
+    transition-colors
+  "
+>
                           <td className="p-1 py-1 font-medium">
                             <div>{item.productName}</div>
                             <div>{item.nameL2}</div>
@@ -601,7 +593,7 @@ export default function LoadVehicleFormOeprator({
                           </td>
 
                           <td className="text-center font-semibold">
-                            {item.quantity}
+                            {Number(item.quantity).toFixed(2)}
                           </td>
 
                           <td className="text-center font-semibold">
@@ -615,7 +607,20 @@ export default function LoadVehicleFormOeprator({
                               inputMode="none"
                               readOnly
                               value={form.watch(`items.${formIndex}.quantity`) || 0}
-                              onClick={() => setActiveQtyIndex(formIndex)}
+                              onClick={() => {
+                                if (!routeId) {
+                                  toast.error("Please select a route first.");
+                                  return;
+                                }
+
+                                if (!vehicleId) {
+                                  toast.error("Please select a vehicle first.");
+                                  setIsOptionsOpen(true);
+                                  return;
+                                }
+
+                                setActiveQtyIndex(formIndex);
+                              }}
                               placeholder="0"
                               className="ml-auto h-12 w-25 text-left text-lg font-bold cursor-pointer bg-white"
                             />
@@ -692,7 +697,149 @@ export default function LoadVehicleFormOeprator({
 
       </div>
 
+      {/* VEHICLE AND DATE OPTIONS POPUP */}
 
+      {isOptionsOpen && (
+        <div
+          className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setIsOptionsOpen(false)}
+        >
+
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+
+            {/* Header */}
+            <div className="mb-5 flex items-center justify-between">
+
+              <h2 className="text-lg font-bold text-gray-800">
+                Load Vehicle Options
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setIsOptionsOpen(false)}
+                className="rounded-md px-2 py-1 text-xl text-gray-500 hover:bg-gray-100"
+              >
+                ×
+              </button>
+
+            </div>
+
+
+            {/* Selected Route */}
+            <div className="mb-4 rounded-lg bg-blue-50 p-3">
+
+              <p className="text-xs text-gray-500">
+                Selected Route
+              </p>
+
+              <p className="font-bold text-blue-700">
+                {selectedRoute?.routeCode || "No route selected"}
+              </p>
+
+              <p className="text-sm text-gray-600">
+                {selectedRoute?.routeName || ""}
+              </p>
+
+            </div>
+
+
+            {/* Vehicle Selection */}
+            <div className="mb-4">
+
+              <label className="mb-2 block text-sm font-semibold text-gray-700">
+                Vehicle
+              </label>
+
+              <Controller
+                control={form.control}
+                name="vehicleId"
+                render={({ field }) => (
+                  <Select
+                    value={field.value}
+                    onValueChange={field.onChange}
+                  >
+                    <SelectTrigger className="h-11 w-full bg-white border border-gray-300 text-gray-900">
+                      <SelectValue placeholder="Select vehicle" />
+                    </SelectTrigger>
+
+                    <SelectContent
+                      position="popper"
+                      className="z-[100000] bg-white border border-gray-300 text-gray-900"
+                    >
+                      {vehicles.map((vehicle) => (
+                        <SelectItem
+                          key={vehicle.id}
+                          value={vehicle.id}
+                          className="bg-white text-gray-900 focus:bg-gray-100"
+                        >
+                          {vehicle.name} ({vehicle.locationCode})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+
+              <p className="mt-1 text-xs text-gray-500">
+                Default vehicle is automatically assigned from the selected route.
+              </p>
+
+            </div>
+
+
+            {/* Date Selection */}
+            <div className="mb-5">
+
+              <label className="mb-2 block text-sm font-semibold text-gray-700">
+                Loading Date
+              </label>
+
+              <Input
+                type="date"
+                value={form.watch("loadDate")}
+                onChange={(e) =>
+                  form.setValue("loadDate", e.target.value, {
+                    shouldDirty: true,
+                  })
+                }
+                className="h-11 w-full bg-white border border-gray-300"
+              />
+
+              <p className="mt-1 text-xs text-gray-500">
+                Defaults to today. Change it if loading stock for another date.
+              </p>
+
+            </div>
+
+
+            {/* Buttons */}
+            <div className="flex justify-end gap-2">
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsOptionsOpen(false)}
+              >
+                Cancel
+              </Button>
+
+              <Button
+                type="button"
+                onClick={() => setIsOptionsOpen(false)}
+                className="bg-blue-600 hover:bg-blue-700"
+              >
+                Done
+              </Button>
+
+            </div>
+
+          </div>
+
+        </div>
+      )}
 
       {/* FIXED BOTTOM NUMERIC KEYBOARD */}
       {activeQtyIndex !== null && (
@@ -783,6 +930,94 @@ export default function LoadVehicleFormOeprator({
 
         </div>
       )}
+
+{/* PRODUCT IMAGE AND DETAILS POPUP */}
+{selectedProduct && (
+  <div
+    className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/60 p-4"
+    onClick={() => setSelectedProduct(null)}
+  >
+    <div
+      className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between border-b p-4">
+        <h2 className="text-lg font-bold text-gray-800">
+          Product Details
+        </h2>
+
+        <button
+          type="button"
+          onClick={() => setSelectedProduct(null)}
+          className="rounded-md px-3 py-1 text-2xl text-gray-500 hover:bg-gray-100"
+        >
+          ×
+        </button>
+      </div>
+
+      {/* Large Image */}
+      <div className="flex justify-center bg-gray-50 p-4">
+        {selectedProduct.image ? (
+          <Image
+            src={selectedProduct.image}
+            alt={selectedProduct.productName}
+            width={500}
+            height={500}
+            className="h-64 w-full rounded-lg object-contain"
+          />
+        ) : (
+          <div className="flex h-64 w-full items-center justify-center text-gray-400">
+            No image available
+          </div>
+        )}
+      </div>
+
+      {/* Product Information */}
+      <div className="space-y-3 p-5">
+
+        <div>
+          <h3 className="text-xl font-bold text-gray-900">
+            {selectedProduct.productName}
+          </h3>
+
+          {selectedProduct.nameL2 && (
+            <p className="text-sm text-gray-500">
+              {selectedProduct.nameL2}
+            </p>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+
+          <div className="rounded-lg bg-blue-50 p-3">
+            <p className="text-xs text-gray-500">Total Stock</p>
+            <p className="text-xl font-bold text-blue-700">
+              {Number(selectedProduct.quantity).toFixed(2)} Kg
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-purple-50 p-3">
+            <p className="text-xs text-gray-500">Truck Stock</p>
+            <p className="text-xl font-bold text-purple-700">
+              {Number(selectedProduct.vanQuantity || 0).toFixed(2)} Kg
+            </p>
+          </div>
+
+        </div>
+
+        <Button
+          type="button"
+          className="h-11 w-full bg-blue-600 hover:bg-blue-700"
+          onClick={() => setSelectedProduct(null)}
+        >
+          Close
+        </Button>
+
+      </div>
+    </div>
+  </div>
+)}
 
     </form>
   );

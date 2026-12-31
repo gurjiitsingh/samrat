@@ -64,7 +64,7 @@ type LoadVehicleProps = {
   // ===================================================
   // OTHER
   // ===================================================
-
+loadDate?: string;
   remarks?: string;
   createdBy?: string;
 
@@ -95,13 +95,27 @@ export async function loadVehicle({
   responsiblePerson = "",
 
   // Other
+  loadDate,
   remarks,
   createdBy,
 
   items,
 }: LoadVehicleProps) {
 
+// =================================================
+// BUSINESS DATE (DEFAULT: TODAY)
+// =================================================
 
+const businessDate =
+  loadDate?.trim() ||
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  console.log("data----------------",businessDate)
 
   const db = adminDb;
 
@@ -207,10 +221,16 @@ export async function loadVehicle({
     // =================================================
     // TRANSACTION
     // =================================================
-    const now = new Date();
-    const day = String(now.getDate()).padStart(2, "0");
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    const year = String(now.getFullYear()).slice(-2);
+     const now = new Date();
+    // const day = String(now.getDate()).padStart(2, "0");
+    // const month = String(now.getMonth() + 1).padStart(2, "0");
+    // const year = String(now.getFullYear()).slice(-2);
+
+    const [yearFull, monthFull, dayFull] = businessDate.split("-");
+
+const day = dayFull;
+const month = monthFull;
+const year = yearFull.slice(-2);
 
     let createdTripId = "";
     let tripNo = "";
@@ -690,6 +710,7 @@ export async function loadVehicle({
               existing?.createdAt || now,
 
             updatedAt: now,
+            businessDate,
           },
           { merge: true }
         );
@@ -816,6 +837,8 @@ export async function loadVehicle({
 
           remarks:
             remarks || "",
+
+            businessDate,
 
           createdBy:
             createdBy || "ADMIN",
@@ -967,10 +990,13 @@ export async function loadVehicle({
 
           createdBy,
 
-          businessDate:
-            now
-              .toISOString()
-              .slice(0, 10),
+  //         businessDate:
+  // now
+  //   .toISOString()
+  //   .slice(0, 10),
+ 
+          businessDate: businessDate,
+          
 
           // =============================================
           // TOTALS
@@ -1019,6 +1045,7 @@ export async function loadVehicle({
         carryForwardValue,
 
         isNewAccount,
+        businessDate,
         now,
       });
 
